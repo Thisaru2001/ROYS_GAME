@@ -31,7 +31,7 @@ label { font-weight: 700; }
 .panel { border: 2px solid var(--line); border-radius: 16px; padding: 16px; margin-top: 18px; }
 header a { color: #fff; font-weight: 700; margin-right: 8px; }
 textarea { display: block; width: 100%; margin: 10px 0; padding: 10px; font: inherit; color: var(--ink); border: 2px solid var(--line); border-radius: 10px; resize: vertical; }
-#login { max-width: 420px; margin: 40px auto; display: grid; gap: 12px; }
+#login, #setup { max-width: 420px; margin: 40px auto; display: grid; gap: 12px; }
 .filters { display: flex; flex-wrap: wrap; gap: 12px 20px; }
 .filters label { display: flex; align-items: center; gap: 8px; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-top: 18px; }
@@ -65,10 +65,24 @@ td small { color: var(--soft); }
   <form id="login" hidden>
     <h2>Admin login</h2>
     <input type="text" autocomplete="username" value="admin" hidden>
-    <label for="password">Your GitHub key</label>
+    <label for="password">Password</label>
     <input id="password" type="password" autocomplete="current-password" required>
     <button class="main-btn">Log in</button>
-    <p>Only the owner of the game can log in. You are logged out when you close this tab.</p>
+    <button type="button" id="reset">Forgot password or new key</button>
+    <p>You are logged out when you close this tab.</p>
+  </form>
+  <form id="setup" hidden>
+    <h2>Set your admin password</h2>
+    <p>Do this once on this device. After that, you log in with only your password.</p>
+    <input type="text" autocomplete="username" value="admin" hidden>
+    <label for="key">GitHub key (only this time)</label>
+    <input id="key" type="password" autocomplete="off" required>
+    <label for="new1">New password (8 or more characters)</label>
+    <input id="new1" type="password" autocomplete="new-password" minlength="8" required>
+    <label for="new2">Type the password again</label>
+    <input id="new2" type="password" autocomplete="new-password" required>
+    <button class="main-btn">Save password</button>
+    <p>The key is locked with your password and kept only in this browser.</p>
   </form>
   <p id="message" class="error" role="alert"></p>
   <div id="dashboard" hidden>
@@ -107,14 +121,42 @@ const table = (heads, rows) => rows.length
   ? `<table><thead><tr>${heads.map(h => `<th scope="col">${h}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table>`
   : "<p>No tests here yet.</p>";
 
-function showLogin(message) {
+/* The GitHub key is kept in this browser, encrypted with the admin's password. */
+const LOCK = "symbol-code-practice-admin-lock";
+const hex = bytes => Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, "0")).join("");
+const unhex = text => Uint8Array.from(text.match(/../g), h => parseInt(h, 16));
+
+async function passwordKey(password, salt) {
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey({ name: "PBKDF2", hash: "SHA-256", salt, iterations: 600000 }, base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+}
+async function lockKey(key, password) {
+  const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+  const data = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await passwordKey(password, salt), new TextEncoder().encode(key));
+  localStorage.setItem(LOCK, JSON.stringify({ salt: hex(salt), iv: hex(iv), data: hex(data) }));
+}
+// Returns the GitHub key, or null if the password is wrong.
+async function unlockKey(password) {
+  try {
+    const { salt, iv, data } = JSON.parse(localStorage.getItem(LOCK));
+    return new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: unhex(iv) }, await passwordKey(password, unhex(salt)), unhex(data)));
+  } catch (e) { return null; }
+}
+
+function showForm(setup) {
+  $("setup").hidden = !setup;
+  $("login").hidden = setup;
+}
+
+function showLogin(message, setup = !localStorage.getItem(LOCK)) {
   sessionStorage.removeItem(KEY);
   results = [];
   $("dashboard").hidden = $("actions").hidden = true;
-  $("login").hidden = false;
+  showForm(setup);
   $("message").textContent = message || "";
-  $("password").value = $("codes").value = $("added").textContent = "";
-  $("password").focus();
+  for (const id of ["password", "key", "new1", "new2", "codes"]) $(id).value = "";
+  $("added").textContent = "";
+  $(setup ? "key" : "password").focus();
 }
 
 async function github(key, path, options = {}) {
@@ -135,20 +177,24 @@ async function readDatabase(key) {
 
 const busy = on => document.querySelectorAll("button").forEach(b => b.disabled = on);
 
-async function load(key) {
+// setup: the key was just typed, so show that form again if something is wrong.
+// Returns true if the key works.
+async function load(key, setup) {
   busy(true);
   $("message").textContent = "";
   try {
     const repo = await github(key, "");
-    if (!repo.permissions || !repo.permissions.push) return showLogin("This key does not belong to the admin.");
+    if (!repo.permissions || !repo.permissions.push) return showLogin("This key does not belong to the admin.", setup);
     results = (await readDatabase(key)).list;
     sessionStorage.setItem(KEY, key);
-    $("login").hidden = true;
+    $("login").hidden = $("setup").hidden = true;
     $("dashboard").hidden = $("actions").hidden = false;
     draw();
+    return true;
   } catch (e) {
-    if (e.status === 401) return showLogin("Wrong or expired key.");
-    if ($("dashboard").hidden) $("login").hidden = false;
+    if (e.status === 401) return setup ? showLogin("Wrong or expired key.", true)
+      : showLogin("Your GitHub key has expired. Make a new key and set your password again.", true);
+    if ($("dashboard").hidden) showForm(Boolean(setup) || !localStorage.getItem(LOCK));
     $("message").textContent = `Could not load ${FILE}. Check your connection and try again.`;
   } finally {
     busy(false);
@@ -272,7 +318,24 @@ $("period").addEventListener("change", draw);
 $("search").addEventListener("input", draw);
 $("refresh").addEventListener("click", () => load(sessionStorage.getItem(KEY)));
 $("logout").addEventListener("click", () => showLogin());
-$("login").addEventListener("submit", e => { e.preventDefault(); load($("password").value.trim()); });
+$("login").addEventListener("submit", async e => {
+  e.preventDefault();
+  busy(true);
+  const key = await unlockKey($("password").value);
+  busy(false);
+  if (key) load(key); else showLogin("Wrong password.");
+});
+$("reset").addEventListener("click", () => showLogin("", true));
+$("setup").addEventListener("submit", async e => {
+  e.preventDefault();
+  const key = $("key").value.trim(), password = $("new1").value;
+  if (password.length < 8) return void ($("message").textContent = "Use 8 or more characters.");
+  if (password !== $("new2").value) return void ($("message").textContent = "The two passwords are not the same.");
+  if (!await load(key, true)) return;
+  try { await lockKey(key, password); }
+  catch (e) { $("message").textContent = "You are logged in, but this browser could not save your password."; }
+  for (const id of ["key", "new1", "new2"]) $(id).value = "";
+});
 $("add").addEventListener("click", () => addScores($("codes").value));
 
 if (sessionStorage.getItem(KEY)) load(sessionStorage.getItem(KEY));
