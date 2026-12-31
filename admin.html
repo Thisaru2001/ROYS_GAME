@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Admin - Symbol Code Practice</title>
+<style>
+:root { color-scheme: light; --ink: #1c2a39; --soft: #59616a; --light: #eef0f2; --line: #c9ced2; --teal: #0b6b70; --teal-dark: #074549; --bad: #b3261e; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; color: var(--ink); background: #fff; font: 16px/1.45 "Trebuchet MS", ui-rounded, "Segoe UI", system-ui, sans-serif; }
+h1, h2, p, dl, dd { margin: 0; }
+h1 { font-size: 24px; line-height: 1.15; }
+h2 { font-size: 20px; margin-bottom: 10px; }
+header { background: var(--teal); color: #fff; }
+header > div { max-width: 1100px; margin: 0 auto; padding: 14px 16px; min-height: 72px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+main { max-width: 1100px; margin: 0 auto; padding: 20px 16px 40px; }
+button, input, select { font: inherit; color: var(--ink); min-height: 44px; padding: 6px 14px; border: 2px solid var(--line); border-radius: 10px; background: #fff; }
+button { font-weight: 700; cursor: pointer; }
+button:disabled { opacity: .6; cursor: default; }
+button:hover:not(:disabled) { background: #e4e7ea; }
+.main-btn { background: var(--teal); border-color: var(--teal); color: #fff; }
+.main-btn:hover:not(:disabled) { background: var(--teal-dark); }
+:focus-visible { outline: 3px solid #1457d9; outline-offset: 2px; }
+header :focus-visible { outline-color: #fff; }
+label { font-weight: 700; }
+.error { color: var(--bad); font-weight: 700; }
+.panel { border: 2px solid var(--line); border-radius: 16px; padding: 16px; margin-top: 18px; }
+#login { max-width: 380px; margin: 40px auto; display: grid; gap: 12px; }
+.filters { display: flex; flex-wrap: wrap; gap: 12px 20px; }
+.filters label { display: flex; align-items: center; gap: 8px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-top: 18px; }
+.tiles div { background: var(--light); border-radius: 12px; padding: 12px 14px; }
+.tiles dt { font-size: 15px; color: var(--soft); }
+.tiles dd { font-size: 30px; font-weight: 700; line-height: 1.2; }
+
+.chart { position: relative; padding-left: 34px; }
+.plot { position: relative; height: 170px; display: flex; border-bottom: 1px solid #8b939a; }
+.grid { position: absolute; left: 0; right: 0; border-top: 1px solid #e3e6e8; }
+.grid span { position: absolute; right: 100%; margin-right: 8px; transform: translateY(-50%); font-size: 13px; color: var(--soft); }
+.col { position: relative; flex: 1; min-width: 0; display: flex; align-items: flex-end; justify-content: center; }
+.col i { width: calc(100% - 2px); max-width: 24px; background: var(--teal); border-radius: 4px 4px 0 0; }
+.col:hover, .col:focus-visible { background: rgb(28 42 57 / .07); }
+.days { display: flex; height: 24px; font-size: 13px; color: var(--soft); }
+.days span { flex: 1; min-width: 0; display: flex; justify-content: center; white-space: nowrap; padding-top: 4px; }
+#tip { position: absolute; z-index: 1; pointer-events: none; background: var(--ink); color: #fff; font-size: 14px; padding: 5px 10px; border-radius: 8px; white-space: nowrap; transform: translate(-50%, -100%); }
+
+.scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { padding: 9px 10px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th { font-size: 14px; color: var(--soft); }
+th:first-child, td:first-child, .left { text-align: left; }
+td small { color: var(--soft); }
+</style>
+</head>
+<body>
+<header><div><h1>Symbol Code Practice: admin</h1>
+  <div id="actions" hidden><button id="refresh">Refresh</button> <button id="logout">Log out</button></div></div></header>
+<main>
+  <p id="setup" hidden>The results are not connected yet. Add your Worker address to <b>config.js</b>.</p>
+  <form id="login" hidden>
+    <label for="password">Admin password</label>
+    <input id="password" type="password" autocomplete="current-password" required>
+    <button class="main-btn">Log in</button>
+  </form>
+  <p id="message" class="error" role="alert"></p>
+  <div id="dashboard" hidden>
+    <div class="filters">
+      <label>Period <select id="period"><option value="7">Last 7 days</option><option value="30" selected>Last 30 days</option><option value="0">All time</option></select></label>
+      <label>Player <input id="search" type="search" placeholder="Nickname"></label>
+    </div>
+    <dl class="tiles" id="tiles"></dl>
+    <section class="panel"><h2 id="chartTitle"></h2><div class="chart" id="chart"></div></section>
+    <section class="panel"><h2>Players</h2><div class="scroll" id="players"></div></section>
+    <section class="panel"><h2>All tests, newest first</h2><div class="scroll" id="tests"></div></section>
+  </div>
+</main>
+<script src="config.js"></script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const KEY = "symbol-code-practice-admin"; // Kept until this tab is closed
+const url = window.RESULTS_URL || "";
+let results = [];
+
+// Players type their own names, so never put one in the page without this.
+const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const score = r => Math.max(0, 2 * r.correct - r.answered); // Correct minus wrong, as in the game
+const sum = (list, key) => list.reduce((total, r) => total + r[key], 0);
+const percent = list => { const n = sum(list, "answered"); return n ? Math.round(sum(list, "correct") / n * 100) + "%" : "–"; };
+const clock = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+const day = d => new Date(d).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+const when = d => new Date(d).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+const table = (heads, rows) => rows.length
+  ? `<table><thead><tr>${heads.map(h => `<th scope="col">${h}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table>`
+  : "<p>No tests here yet.</p>";
+
+function showLogin(message) {
+  sessionStorage.removeItem(KEY);
+  results = [];
+  $("dashboard").hidden = $("actions").hidden = true;
+  $("login").hidden = false;
+  $("message").textContent = message || "";
+  $("password").value = "";
+  $("password").focus();
+}
+
+async function load(password) {
+  const buttons = [$("refresh"), $("login").querySelector("button")];
+  buttons.forEach(b => b.disabled = true);
+  $("message").textContent = "";
+  try {
+    const response = await fetch(url, { headers: { Authorization: "Bearer " + encodeURIComponent(password) } });
+    if (response.status === 401) return showLogin("Wrong password.");
+    if (!response.ok) throw new Error(response.status);
+    results = (await response.json()).results;
+    sessionStorage.setItem(KEY, password);
+    $("login").hidden = true;
+    $("dashboard").hidden = $("actions").hidden = false;
+    draw();
+  } catch (e) {
+    $("message").textContent = "Could not load the results. Check your connection and try again.";
+    if ($("dashboard").hidden) $("login").hidden = false;
+  } finally {
+    buttons.forEach(b => b.disabled = false);
+  }
+}
+
+// The start of the day, n days before today.
+function daysAgo(n) { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - n); return d; }
+
+function draw() {
+  const period = Number($("period").value), text = $("search").value.trim().toLowerCase();
+  const from = period ? daysAgo(period - 1).getTime() : 0;
+  const list = results.filter(r => r.date >= from && r.name.toLowerCase().includes(text)).sort((a, b) => b.date - a.date);
+
+  const players = new Map(); // "Sam" and "sam" are the same player
+  for (const r of list) {
+    const key = r.name.toLowerCase();
+    players.set(key, [...(players.get(key) || []), r]);
+  }
+  $("tiles").innerHTML = [["Tests", list.length], ["Players", players.size], ["Levels answered", sum(list, "answered")], ["Accuracy", percent(list)]]
+    .map(([name, value]) => `<div><dt>${name}</dt><dd>${value.toLocaleString("en-GB")}</dd></div>`).join("");
+
+  drawChart(list, period || 30);
+
+  $("players").innerHTML = table(["Nickname", "Tests", "Best score", "Accuracy", "Last played"],
+    [...players.values()].sort((a, b) => b.length - a.length).map(tests => {
+      const best = tests.reduce((a, b) => score(b) > score(a) ? b : a);
+      return [esc(tests[0].name), tests.length, `${score(best)} <small>in ${best.minutes} min</small>`, percent(tests), when(tests[0].date)];
+    }));
+  $("tests").innerHTML = table(["Date", "Nickname", "Minutes", "Answered", "Correct", "Wrong", "Accuracy", "Score"],
+    list.map(r => [when(r.date), esc(r.name), r.minutes + (r.seconds < r.minutes * 60 ? ` <small>(stopped at ${clock(r.seconds)})</small>` : ""),
+      r.answered, r.correct, r.answered - r.correct, percent([r]), `<b>${score(r)}</b>`]));
+}
+
+function drawChart(list, count) {
+  $("chartTitle").textContent = `Tests per day, last ${count} days`;
+  const days = Array.from({ length: count }, (_, i) => ({ start: daysAgo(count - 1 - i).getTime(), end: daysAgo(count - 2 - i).getTime() }));
+  for (const d of days) d.tests = list.filter(r => r.date >= d.start && r.date < d.end).length;
+  const most = Math.max(...days.map(d => d.tests));
+  const size = 10 ** Math.floor(Math.log10(Math.max(most, 1)));
+  const top = Math.max(2, [1, 2, 4, 6, 8, 10].map(n => n * size).find(n => n >= most)); // A round, even number
+  const every = Math.ceil(count / 6);
+  $("chart").innerHTML = `<div class="plot">${[top, top / 2, 0].map(n => `<div class="grid" style="top:${100 - n / top * 100}%"><span>${n}</span></div>`).join("")}
+    ${days.map(d => { const label = `${day(d.start)}: ${d.tests} ${d.tests === 1 ? "test" : "tests"}`;
+      return `<div class="col" tabindex="0" role="img" aria-label="${label}" data-tip="${label}"><i style="height:${d.tests / top * 100}%"></i></div>`; }).join("")}</div>
+    <div class="days" aria-hidden="true">${days.map((d, i) => `<span>${(count - 1 - i) % every ? "" : day(d.start)}</span>`).join("")}</div><div id="tip" hidden></div>`;
+}
+
+function tip(e) {
+  const col = e.target.closest(".col"), box = $("tip");
+  if (!box) return;
+  box.hidden = !col;
+  if (!col) return;
+  box.textContent = col.dataset.tip;
+  const chart = $("chart").getBoundingClientRect(), c = col.getBoundingClientRect(), b = col.firstElementChild.getBoundingClientRect();
+  const half = box.offsetWidth / 2;
+  box.style.left = Math.min(Math.max(c.left + c.width / 2 - chart.left, half), chart.width - half) + "px";
+  box.style.top = b.top - chart.top - 6 + "px";
+}
+$("chart").addEventListener("pointerover", tip);
+$("chart").addEventListener("focusin", tip);
+for (const type of ["pointerleave", "focusout"]) $("chart").addEventListener(type, () => { if ($("tip")) $("tip").hidden = true; });
+
+$("period").addEventListener("change", draw);
+$("search").addEventListener("input", draw);
+$("refresh").addEventListener("click", () => load(sessionStorage.getItem(KEY)));
+$("logout").addEventListener("click", () => showLogin());
+$("login").addEventListener("submit", e => { e.preventDefault(); load($("password").value); });
+
+if (!url) $("setup").hidden = false;
+else if (sessionStorage.getItem(KEY)) load(sessionStorage.getItem(KEY));
+else showLogin();
+</script>
+</body>
+</html>

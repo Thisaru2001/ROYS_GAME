@@ -223,6 +223,7 @@ body.playing { --head: 76px; } /* Header height */
   font: inherit; font-size: 28px; color: var(--ink); text-align: center;
   width: 92px; min-height: 56px; border: 2px solid var(--steel); border-radius: 12px; background: #fff;
 }
+.minutes .nick { flex: 1; width: 100%; min-width: 0; font-size: 20px; text-align: left; padding: 0 12px; }
 .minutes input:focus-visible { outline: 4px solid #1457d9; outline-offset: 3px; }
 .minutes input[aria-invalid="true"] { border-color: var(--bad); }
 .error { color: var(--bad); font-weight: 700; }
@@ -297,6 +298,7 @@ body.playing { --head: 76px; } /* Header height */
 <main id="app"></main>
 <noscript>Please turn on JavaScript to play this game.</noscript>
 
+<script src="config.js"></script>
 <script>
 "use strict";
 
@@ -417,6 +419,40 @@ function getHistory() {
   const list = load(HISTORY_KEY);
   return Array.isArray(list) ? list.filter(t => t && validMinutes(t.minutes) &&
     [t.date, t.usedMs, t.answered, t.correct, t.accuracy].every(Number.isFinite)) : [];
+}
+
+/* ---------- Results sent to the admin (off while config.js has no address) ---------- */
+
+const NAME_KEY = "symbol-code-practice-name";
+const UNSENT_KEY = "symbol-code-practice-unsent";
+const RESULTS_URL = window.RESULTS_URL || "";
+
+const cleanName = text => [...String(text || "").replace(/[\p{Cc}\p{Cf}\s]+/gu, " ").trim()].slice(0, 20).join("").trim();
+const getUnsent = () => { const list = load(UNSENT_KEY); return Array.isArray(list) ? list : []; };
+
+// Send every waiting result. One that fails stays saved and is tried again on the next visit.
+let sending = false;
+async function sendResults() {
+  if (!RESULTS_URL || sending) return;
+  sending = true;
+  try {
+    let next;
+    while ((next = getUnsent()[0])) {
+      const response = await fetch(RESULTS_URL, {
+        method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify(next)
+      });
+      if (!response.ok && response.status !== 400) break; // 400: this result can never be accepted
+      save(UNSENT_KEY, getUnsent().filter(r => r.id !== next.id));
+    }
+  } catch (e) { /* No connection */ }
+  sending = false;
+  const note = document.getElementById("sent");
+  if (note) note.textContent = getUnsent().length ? "Your result is not sent yet. It will be sent when you open the game again." : "Your result is saved.";
+}
+
+function queueResult(result) {
+  const id = Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, "0")).join("");
+  save(UNSENT_KEY, [...getUnsent(), { id, name: cleanName(load(NAME_KEY)), ...result }].slice(-50));
 }
 
 /* ---------- Drawing ---------- */
@@ -584,6 +620,10 @@ function goHome() {
           <p>Answer as many as you can. You see your results at the end.</p>
           <p>Your score is correct answers minus wrong answers. It cannot go below 0.</p>
           <form id="testForm" novalidate>
+            ${RESULTS_URL ? `<div class="minutes"><label for="nick">Nickname:</label>
+              <input class="nick" id="nick" type="text" maxlength="20" autocomplete="nickname" value="${cleanName(load(NAME_KEY)).replace(/&/g, "&amp;").replace(/"/g, "&quot;")}" aria-describedby="nickError nickNote"></div>
+            <p class="error" id="nickError" role="alert"></p>
+            <p id="nickNote"><small>Do not use your real name. Your nickname and results are saved online and other people can see them.</small></p>` : ""}
             <div class="minutes"><label for="minutes">Time:</label>
               <input id="minutes" type="text" inputmode="numeric" maxlength="4" autocomplete="off" value="${minutes}" aria-describedby="minutesError">
               <span>minutes (1 to 60)</span></div>
@@ -729,6 +769,7 @@ function finishTest() {
   // A test stopped before the first answer is not saved.
   if (total || now >= end) {
     save(HISTORY_KEY, [...getHistory(), { date: now, minutes, usedMs: seconds * 1000, answered: total, correct, accuracy }]);
+    if (RESULTS_URL) queueResult({ minutes, seconds, answered: total, correct });
   }
   const average = total ? (answers.reduce((sum, a) => sum + a.ms, 0) / total / 1000).toFixed(1) : "–";
   const fact = (name, value) => `<div><dt>${name}</dt><dd>${value}</dd></div>`;
@@ -739,6 +780,7 @@ function finishTest() {
         fact("Correct answers per minute", (correct / seconds * 60).toFixed(1))}</dl>
       <p class="score"><b>Score: ${score}</b> (correct minus wrong)<br>${isNew ? `New best score for ${plural(minutes, "minute")}!`
         : best === undefined ? "No best score yet" : `Best score for ${plural(minutes, "minute")}: ${best}`}</p>
+      ${RESULTS_URL && (total || now >= end) ? `<p class="score" id="sent" role="status">Saving your result…</p>` : ""}
     </section>
     <div class="row-btns"><button class="main-btn" data-act="test" data-minutes="${minutes}">Play again</button><button data-act="home">Home</button></div>
     <h2>Your levels</h2>
@@ -747,6 +789,7 @@ function finishTest() {
   </div>`);
   scrollTo(0, 0);
   app.querySelector("h1").focus({ preventScroll: true });
+  sendResults();
 }
 
 /* ---------- Playing ---------- */
@@ -829,6 +872,14 @@ app.addEventListener("input", e => { if (e.target.id === "minutes") readMinutes(
 
 app.addEventListener("submit", e => {
   e.preventDefault();
+  const nick = document.getElementById("nick");
+  if (nick) {
+    const name = cleanName(nick.value);
+    nick.setAttribute("aria-invalid", String(!name));
+    document.getElementById("nickError").textContent = name ? "" : "Type a nickname.";
+    if (!name) return nick.focus();
+    save(NAME_KEY, name);
+  }
   const minutes = readMinutes(true);
   if (minutes) startTest(minutes);
   else document.getElementById("minutes").focus();
@@ -848,6 +899,7 @@ document.addEventListener("keydown", e => {
 });
 
 goHome();
+sendResults();
 </script>
 </body>
 </html>
