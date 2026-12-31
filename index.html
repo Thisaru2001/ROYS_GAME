@@ -224,6 +224,10 @@ body.playing { --head: 76px; } /* Header height */
   width: 92px; min-height: 56px; border: 2px solid var(--steel); border-radius: 12px; background: #fff;
 }
 .minutes .nick { flex: 1; width: 100%; min-width: 0; font-size: 20px; text-align: left; padding: 0 12px; }
+.admin-link { display: block; width: max-content; margin: -8px 0 4px auto; padding: 8px 16px; border-radius: 10px; background: #fff; color: var(--ink); font-weight: 700; text-decoration: none; }
+.admin-link:hover { background: #e4e7ea; }
+.admin-link:focus-visible { outline: 4px solid #fff; outline-offset: 3px; }
+.send textarea { display: block; width: 100%; margin: 10px 0; padding: 10px; font: inherit; font-size: 15px; color: var(--ink); border: 2px solid var(--line); border-radius: 12px; resize: vertical; overflow-wrap: anywhere; }
 .minutes input:focus-visible { outline: 4px solid #1457d9; outline-offset: 3px; }
 .minutes input[aria-invalid="true"] { border-color: var(--bad); }
 .error { color: var(--bad); font-weight: 700; }
@@ -298,7 +302,6 @@ body.playing { --head: 76px; } /* Header height */
 <main id="app"></main>
 <noscript>Please turn on JavaScript to play this game.</noscript>
 
-<script src="config.js"></script>
 <script>
 "use strict";
 
@@ -369,6 +372,7 @@ function nextPuzzle(level, previous) {
 const BEST_KEY = "symbol-code-practice-best";
 const HISTORY_KEY = "symbol-code-practice-history";
 const MINUTES_KEY = "symbol-code-practice-minutes";
+const NAME_KEY = "symbol-code-practice-name";
 const DEFAULT_MINUTES = 6;
 const QUICK_MINUTES = [1, 3, 6, 10, 15];
 const HISTORY_ROWS = 20;
@@ -421,38 +425,25 @@ function getHistory() {
     [t.date, t.usedMs, t.answered, t.correct, t.accuracy].every(Number.isFinite)) : [];
 }
 
-/* ---------- Results sent to the admin (off while config.js has no address) ---------- */
-
-const NAME_KEY = "symbol-code-practice-name";
-const UNSENT_KEY = "symbol-code-practice-unsent";
-const RESULTS_URL = window.RESULTS_URL || "";
+/* ---------- Sending a score to the admin ---------- */
 
 const cleanName = text => [...String(text || "").replace(/[\p{Cc}\p{Cf}\s]+/gu, " ").trim()].slice(0, 20).join("").trim();
-const getUnsent = () => { const list = load(UNSENT_KEY); return Array.isArray(list) ? list : []; };
+const escapeHtml = s => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const toHex = bytes => Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
 
-// Send every waiting result. One that fails stays saved and is tried again on the next visit.
-let sending = false;
-async function sendResults() {
-  if (!RESULTS_URL || sending) return;
-  sending = true;
-  try {
-    let next;
-    while ((next = getUnsent()[0])) {
-      const response = await fetch(RESULTS_URL, {
-        method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify(next)
-      });
-      if (!response.ok && response.status !== 400) break; // 400: this result can never be accepted
-      save(UNSENT_KEY, getUnsent().filter(r => r.id !== next.id));
-    }
-  } catch (e) { /* No connection */ }
-  sending = false;
-  const note = document.getElementById("sent");
-  if (note) note.textContent = getUnsent().length ? "Your result is not sent yet. It will be sent when you open the game again." : "Your result is saved.";
+// The result as letters and numbers only, so chat apps do not change it. admin.html reads it.
+function scoreMessage(date, minutes, seconds, answered, correct, score) {
+  const name = cleanName(load(NAME_KEY)), id = toHex(crypto.getRandomValues(new Uint8Array(4)));
+  const data = JSON.stringify([id, Math.round(date / 1000), name, minutes, seconds, answered, correct]);
+  return `${name} scored ${score} in Symbol Code Practice (${plural(minutes, "minute")}). SCORE-${toHex(new TextEncoder().encode(data))}`;
 }
 
-function queueResult(result) {
-  const id = Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, "0")).join("");
-  save(UNSENT_KEY, [...getUnsent(), { id, name: cleanName(load(NAME_KEY)), ...result }].slice(-50));
+async function copyScore() {
+  const box = document.getElementById("message"), note = document.getElementById("sendNote");
+  box.select();
+  try { await navigator.clipboard.writeText(box.value); }
+  catch (e) { if (!document.execCommand("copy")) return void (note.textContent = "Could not copy. Select the text above and copy it."); }
+  note.textContent = "Copied. Now paste it in a message to the admin.";
 }
 
 /* ---------- Drawing ---------- */
@@ -608,7 +599,7 @@ function goHome() {
   game = null;
   const minutes = getMinutes();
   show(`<div class="home">
-    <header><h1>Symbol Code Practice</h1>
+    <header><a class="admin-link" href="admin.html">Admin</a><h1>Symbol Code Practice</h1>
     <p class="lead">One code is missing from the machine. Find the code that turns the top row into the bottom row.</p></header>
     <div class="cols">
       <section class="panel">${howTo}</section>
@@ -620,10 +611,10 @@ function goHome() {
           <p>Answer as many as you can. You see your results at the end.</p>
           <p>Your score is correct answers minus wrong answers. It cannot go below 0.</p>
           <form id="testForm" novalidate>
-            ${RESULTS_URL ? `<div class="minutes"><label for="nick">Nickname:</label>
-              <input class="nick" id="nick" type="text" maxlength="20" autocomplete="nickname" value="${cleanName(load(NAME_KEY)).replace(/&/g, "&amp;").replace(/"/g, "&quot;")}" aria-describedby="nickError nickNote"></div>
+            <div class="minutes"><label for="nick">Nickname:</label>
+              <input class="nick" id="nick" type="text" maxlength="20" autocomplete="nickname" value="${escapeHtml(cleanName(load(NAME_KEY)))}" aria-describedby="nickError nickNote"></div>
             <p class="error" id="nickError" role="alert"></p>
-            <p id="nickNote"><small>Do not use your real name. Your nickname and results are saved online and other people can see them.</small></p>` : ""}
+            <p id="nickNote"><small>Do not use your real name. If you send your score, other people can see it.</small></p>
             <div class="minutes"><label for="minutes">Time:</label>
               <input id="minutes" type="text" inputmode="numeric" maxlength="4" autocomplete="off" value="${minutes}" aria-describedby="minutesError">
               <span>minutes (1 to 60)</span></div>
@@ -769,7 +760,6 @@ function finishTest() {
   // A test stopped before the first answer is not saved.
   if (total || now >= end) {
     save(HISTORY_KEY, [...getHistory(), { date: now, minutes, usedMs: seconds * 1000, answered: total, correct, accuracy }]);
-    if (RESULTS_URL) queueResult({ minutes, seconds, answered: total, correct });
   }
   const average = total ? (answers.reduce((sum, a) => sum + a.ms, 0) / total / 1000).toFixed(1) : "–";
   const fact = (name, value) => `<div><dt>${name}</dt><dd>${value}</dd></div>`;
@@ -780,8 +770,12 @@ function finishTest() {
         fact("Correct answers per minute", (correct / seconds * 60).toFixed(1))}</dl>
       <p class="score"><b>Score: ${score}</b> (correct minus wrong)<br>${isNew ? `New best score for ${plural(minutes, "minute")}!`
         : best === undefined ? "No best score yet" : `Best score for ${plural(minutes, "minute")}: ${best}`}</p>
-      ${RESULTS_URL && (total || now >= end) ? `<p class="score" id="sent" role="status">Saving your result…</p>` : ""}
     </section>
+    ${total ? `<section class="panel send"><h2>Send your score</h2>
+      <p>Send this message to the admin, for example on WhatsApp. Do not change the code.</p>
+      <textarea id="message" rows="4" readonly aria-label="Message with your score">${escapeHtml(scoreMessage(now, minutes, seconds, total, correct, score))}</textarea>
+      <div class="row-btns">${navigator.share ? `<button data-act="share">Send</button>` : ""}<button data-act="copy">Copy</button></div>
+      <p id="sendNote" role="status"></p></section>` : ""}
     <div class="row-btns"><button class="main-btn" data-act="test" data-minutes="${minutes}">Play again</button><button data-act="home">Home</button></div>
     <h2>Your levels</h2>
     ${wrong ? "<p>Click a wrong level to see its solution.</p>" : ""}
@@ -789,7 +783,6 @@ function finishTest() {
   </div>`);
   scrollTo(0, 0);
   app.querySelector("h1").focus({ preventScroll: true });
-  sendResults();
 }
 
 /* ---------- Playing ---------- */
@@ -865,6 +858,8 @@ app.addEventListener("click", e => {
     case "up": return changeLevel(1);
     case "down": return changeLevel(-1);
     case "end": return finishTest();
+    case "copy": return void copyScore();
+    case "share": return void navigator.share({ text: document.getElementById("message").value }).catch(() => {}); // Closed without sending
   }
 });
 
@@ -872,14 +867,11 @@ app.addEventListener("input", e => { if (e.target.id === "minutes") readMinutes(
 
 app.addEventListener("submit", e => {
   e.preventDefault();
-  const nick = document.getElementById("nick");
-  if (nick) {
-    const name = cleanName(nick.value);
-    nick.setAttribute("aria-invalid", String(!name));
-    document.getElementById("nickError").textContent = name ? "" : "Type a nickname.";
-    if (!name) return nick.focus();
-    save(NAME_KEY, name);
-  }
+  const nick = document.getElementById("nick"), name = cleanName(nick.value);
+  nick.setAttribute("aria-invalid", String(!name));
+  document.getElementById("nickError").textContent = name ? "" : "Type a nickname.";
+  if (!name) return nick.focus();
+  save(NAME_KEY, name);
   const minutes = readMinutes(true);
   if (minutes) startTest(minutes);
   else document.getElementById("minutes").focus();
@@ -899,7 +891,6 @@ document.addEventListener("keydown", e => {
 });
 
 goHome();
-sendResults();
 </script>
 </body>
 </html>
