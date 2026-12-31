@@ -1,0 +1,853 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Symbol Code Practice</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='9' fill='%230b6b70'/%3E%3Cpath d='M20 8 33 31H7Z' fill='%23ffcf24' stroke='%231c2a39' stroke-width='3' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>
+:root {
+  color-scheme: light;
+  --ink: #1c2a39;
+  --steel: #4a5056;     /* Machine */
+  --light: #eef0f2;     /* Light gray areas */
+  --line: #c9ced2;      /* Borders */
+  --teal: #0b6b70;
+  --teal-dark: #074549;
+  --good: #1d7a38;
+  --good-bg: #d8f4dc;
+  --bad: #b3261e;
+  --bad-bg: #ffe0db;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  color: var(--ink);
+  background: #fff;
+  font: 17px/1.45 "Trebuchet MS", ui-rounded, "Segoe UI", system-ui, sans-serif;
+}
+h1, h2, h3, p, ol { margin: 0; }
+h1, h2, h3 { line-height: 1.15; text-wrap: balance; }
+#app { max-width: 1000px; margin: 0 auto; padding: 14px 12px 32px; }
+
+/* Buttons */
+button {
+  font: inherit; font-weight: 700; color: var(--ink);
+  min-height: 52px; padding: 8px 18px;
+  border: 2px solid var(--line); border-radius: 12px;
+  background: #fff;
+  cursor: pointer; touch-action: manipulation;
+}
+button:active:not(:disabled) { transform: translateY(2px); }
+button:disabled { cursor: default; }
+button:focus-visible { outline: 4px solid #1457d9; outline-offset: 3px; }
+.main-btn { background: var(--teal); border-color: var(--teal); color: #fff; }
+@media (hover: hover) {
+  button:hover:not(:disabled) { background: #e4e7ea; }
+  .main-btn:hover:not(:disabled) { background: var(--teal-dark); }
+}
+
+/* Puzzle screen */
+body.playing { --head: 76px; } /* Header height */
+.playing #app { max-width: none; padding: 0; }
+.head {
+  height: var(--head); padding: 6px 16px 8px; background: var(--teal); color: #fff;
+  display: grid; grid-template: "name mid side" 1fr "track track track" auto / 1fr auto 1fr;
+  gap: 6px 16px; align-items: center;
+}
+.head .name { grid-area: name; font-size: 20px; font-weight: 700; line-height: 1.1; }
+.head .mid { grid-area: mid; display: flex; align-items: center; gap: 10px; }
+.head h1 { font-size: 34px; line-height: 1; min-width: 124px; text-align: center; white-space: nowrap; }
+.head .side { grid-area: side; display: flex; align-items: center; justify-content: flex-end; gap: 16px; }
+.head .count { font-size: 15px; white-space: nowrap; }
+.head button { min-height: 44px; padding: 4px 14px; font-size: 16px; line-height: 1.1; border: 0; border-radius: 10px; background: #fff; white-space: nowrap; }
+.head .step { width: 48px; padding: 0; font-size: 26px; }
+.head button:disabled { opacity: .5; }
+.head button:focus-visible { outline-color: #fff; }
+#time { font-size: 36px; font-weight: 700; line-height: 1.1; padding: 0 10px; border-radius: 10px; font-variant-numeric: tabular-nums; }
+#time.low { background: var(--bad); }
+.track { grid-area: track; height: 8px; border-radius: 4px; background: var(--teal-dark); overflow: hidden; }
+.track i { display: block; height: 100%; background: #fff; border-radius: 4px; }
+.track i.low { background: #ff9384; }
+
+/* The machine keeps its shape and gets as big as the screen allows. */
+.stage { min-height: calc(100vh - var(--head)); min-height: calc(100dvh - var(--head)); display: grid; place-items: center; padding: 8px 10px; }
+.machine {
+  --fit: calc((100vh - var(--head) - 16px) * 340 / var(--h));
+  position: relative; container-type: inline-size; outline: none;
+  width: min(100%, var(--cap, 460px), max(200px, var(--fit))); aspect-ratio: 340 / var(--h);
+}
+.rig { position: relative; aspect-ratio: 340 / var(--rig); }
+@supports (height: 100dvh) { .machine { --fit: calc((100dvh - var(--head) - 16px) * 340 / var(--h)); } }
+.rig > svg { display: block; width: 100%; height: 100%; }
+.machine .steel { fill: #4a5056; }
+.machine .plate { fill: #2f3439; }
+.machine .bolt { fill: #fff; }
+.machine .tile { fill: #eef0f2; stroke: #d3d8dc; stroke-width: 1.5; }
+.machine text { fill: #fff; font-size: 31px; font-weight: 700; text-anchor: middle; }
+.pipe { fill: none; stroke: #4a5056; stroke-width: 14; }
+.branch .pipe { stroke: #d9dde0; }
+.branch.on .pipe { stroke: #4a5056; }
+.branch.right .pipe { stroke: var(--good); }
+.branch.wrong .pipe { stroke: var(--bad); }
+.stripes { display: none; stroke: #fff; stroke-width: 3.5; fill: none; }
+.branch.on .stripes { display: block; }
+.flow-right { animation: flow-right .8s linear infinite; }
+.flow-left { animation: flow-left .8s linear infinite; }
+@keyframes flow-right { to { transform: translateX(16px); } }
+@keyframes flow-left { to { transform: translateX(-16px); } }
+.machine button { position: absolute; min-height: 0; padding: 0; border: 0; }
+.machine button:active:not(:disabled) { transform: none; }
+.machine .choice {
+  border-radius: 3.2cqw; background: #e4e7ea; color: #23282d;
+  font-size: 24px; font-size: 8.4cqw; line-height: 1.1; letter-spacing: .9cqw; text-indent: .9cqw; /* px is for old browsers */
+  box-shadow: inset 0 0 0 1.5px #c9ced2;
+}
+.machine .choice small { display: block; font-size: 11px; font-size: max(10px, 3.3cqw); line-height: 1.2; letter-spacing: 0; text-indent: 0; }
+.machine .choice.on { background: #4a5056; color: #fff; box-shadow: none; }
+.machine .choice.right { background: var(--good); color: #fff; box-shadow: none; }
+.machine .choice.wrong { background: var(--bad); color: #fff; box-shadow: none; }
+.machine .confirm-btn { left: 40.59%; bottom: 0; width: 18.82%; aspect-ratio: 1; border-radius: 50%; background: var(--teal); color: #fff; display: grid; place-items: center; }
+.machine .confirm-btn:disabled { background: #c9ced2; }
+.machine .confirm-btn svg { width: 56%; height: 56%; }
+.keys { position: absolute; left: 64%; bottom: 4.5cqw; font-size: 13px; font-size: max(11px, 3.4cqw); line-height: 1.35; color: #59616a; }
+@media (hover: hover) {
+  .machine .choice:hover:not(:disabled):not(.on) { background: #d3d8dc; }
+  .machine .choice.on:hover:not(:disabled) { background: #4a5056; }
+  .machine .confirm-btn:hover:not(:disabled) { background: var(--teal-dark); }
+}
+@media (hover: none) { .keys { display: none; } }
+@media (prefers-reduced-motion: reduce) { .flow-right, .flow-left { animation: none; } }
+
+.learn .panel { margin: 0 12px 24px; }
+@media (min-width: 1100px) {
+  /* The machine stays in the center and the help goes on the right. */
+  .learn { display: grid; grid-template-columns: 1fr 480px 1fr; align-items: start; }
+  .learn .stage { grid-column: 2; }
+  .learn .panel { margin: 16px 16px 16px 0; }
+}
+@media (max-width: 640px) {
+  body.playing { --head: 112px; }
+  .head { padding: 6px 10px 8px; grid-template: "name count end" 44px "mid time time" 1fr "track track track" auto / 1fr auto auto; gap: 2px 8px; }
+  .head .side { display: contents; }
+  .head .name { font-size: 15px; }
+  .head .count { grid-area: count; font-size: 14px; }
+  .head .side button { grid-area: end; font-size: 15px; padding: 4px 10px; min-height: 40px; }
+  #time { grid-area: time; justify-self: end; font-size: 34px; }
+  .head h1 { font-size: 32px; }
+  .head.test h1 { min-width: 0; }
+  .head.learning .mid { grid-column: 1 / -1; justify-content: center; }
+}
+
+/* Tablets and big screens: a bigger machine */
+@media (min-width: 700px) and (min-height: 900px) { .machine { --cap: 620px; } }
+@media (min-width: 1600px) and (min-height: 900px) { .learn { grid-template-columns: 1fr 640px 1fr; } }
+
+/* Phones on their side: the header goes on the left and the confirm button on the right,
+   so the machine can use the full height. */
+@media (max-height: 500px) and (orientation: landscape) {
+  body.playing { --head: 0px; }
+  .playing #app { display: grid; grid-template-columns: 148px minmax(0, 1fr); align-items: start; }
+  .head, .head .side { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+  .head { position: sticky; top: 0; height: 100vh; height: 100dvh; padding: 12px 10px; justify-content: space-between; }
+  .head .name { font-size: 15px; text-align: center; }
+  .head .mid { flex-wrap: wrap; justify-content: center; gap: 8px; }
+  .head h1 { order: -1; width: 100%; min-width: 0; font-size: 26px; }
+  .head.learning .mid { margin: auto 0; }
+  .head .count { font-size: 14px; }
+  #time { justify-self: auto; font-size: 32px; }
+  .track { width: 100%; flex: none; }
+  .machine {
+    --fit: calc((100vh - 16px) * 340 / var(--rig));
+    aspect-ratio: 340 / var(--rig); width: min(100% - 168px, max(170px, var(--fit)));
+  }
+  @supports (height: 100dvh) { .machine { --fit: calc((100dvh - 16px) * 340 / var(--rig)); } }
+  .machine .confirm-btn { left: calc(100% + 14px); bottom: auto; top: calc(50% - 34px); width: 68px; }
+  .keys { display: none; }
+}
+
+@media (max-height: 500px) and (max-width: 560px) and (orientation: landscape) {
+  .playing #app { grid-template-columns: 112px minmax(0, 1fr); }
+  .head { padding: 10px 6px; }
+  .head h1 { font-size: 20px; }
+  .head .step { width: 44px; }
+  #time { font-size: 27px; }
+  .stage { justify-items: start; }
+  .machine { width: min(100% - 82px, max(170px, var(--fit))); }
+}
+
+/* Shared parts */
+.four { display: grid; grid-template-columns: repeat(4, 1fr); }
+.num { font-size: 14px; font-weight: 700; line-height: 1.2; }
+.digit { background: var(--steel); color: #fff; border-radius: 8px; text-align: center; font-weight: 700; }
+.panel { background: #fff; border: 2px solid var(--line); border-radius: 20px; padding: 16px; min-width: 0; }
+.panel h2 { font-size: 22px; margin-bottom: 8px; }
+.panel p + p { margin-top: 8px; }
+.panel p + h2 { margin-top: 14px; }
+.verdict { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin: -4px -4px 14px; padding: 12px; border-radius: 14px; }
+.verdict h2 { margin: 0; font-size: 26px; }
+.verdict.good { background: var(--good-bg); color: #0f4d20; }
+.verdict.bad { background: var(--bad-bg); color: #7d1610; }
+
+/* Solution */
+.steps { list-style: none; padding: 0; margin: 12px 0; display: grid; gap: 8px; }
+.steps li { display: grid; grid-template-columns: 84px minmax(0, 260px); gap: 8px; align-items: center; padding: 8px; border-radius: 12px; background: var(--light); }
+.steps li.key { background: #cdebea; }
+.steps .name { font-size: 15px; font-weight: 700; line-height: 1.25; }
+.steps .name span { display: block; font-weight: 400; font-size: 14px; }
+.steps .four { gap: 4px; }
+.steps .cell { text-align: center; }
+.steps .cell svg { width: 100%; height: 32px; display: block; }
+.steps .digit { font-size: 17px; line-height: 24px; margin-bottom: 4px; }
+
+/* Home and results */
+.home { display: grid; gap: 24px; }
+/* Teal header across the whole screen, like the puzzle screen */
+.home > header, .results > .headline {
+  background: var(--teal); color: #fff; margin-top: -14px; padding: 18px 0;
+  box-shadow: 0 0 0 100vmax var(--teal); clip-path: inset(0 -100vmax);
+}
+.home h1, .results h1 { font-size: clamp(32px, 8vw, 50px); text-align: center; }
+.lead { text-align: center; max-width: 34em; margin: 8px auto 0; }
+.home .cols { display: grid; gap: 24px; }
+.home .modes { display: grid; gap: 16px; align-content: start; }
+.panel .main-btn { width: 100%; margin-top: 12px; }
+.quick { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-top: 8px; }
+.quick button { padding: 0; font-size: 20px; }
+.quick button[aria-pressed="true"] { background: var(--steel); border-color: var(--steel); color: #fff; }
+.minutes { display: flex; align-items: center; gap: 10px; margin-top: 14px; font-weight: 700; }
+.minutes input {
+  font: inherit; font-size: 28px; color: var(--ink); text-align: center;
+  width: 92px; min-height: 56px; border: 2px solid var(--steel); border-radius: 12px; background: #fff;
+}
+.minutes input:focus-visible { outline: 4px solid #1457d9; outline-offset: 3px; }
+.minutes input[aria-invalid="true"] { border-color: var(--bad); }
+.error { color: var(--bad); font-weight: 700; }
+.history h3 { font-size: 18px; margin: 16px 0 8px; }
+.bests { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; margin: 0; padding: 0; }
+.bests li { background: var(--light); border-radius: 10px; padding: 6px 12px; }
+.history table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.history th, .history td { padding: 8px 4px; text-align: right; border-bottom: 2px solid var(--line); }
+.history th { font-size: 14px; vertical-align: bottom; }
+.history th:first-child, .history td:first-child { text-align: left; }
+.history td small { display: block; font-size: 13px; }
+.confirm { background: var(--bad-bg); border-radius: 14px; padding: 14px; }
+.confirm .row-btns { margin-top: 12px; }
+.danger { background: var(--bad); border-color: var(--bad); color: #fff; }
+@media (hover: hover) { .danger:hover:not(:disabled) { background: #8f1d17; } }
+@media (max-width: 480px) { .history td { font-size: 15px; } .history th { font-size: 12px; } }
+@media (min-width: 820px) { .home .cols { grid-template-columns: 440px 1fr; align-items: start; } }
+.results { display: grid; gap: 18px; max-width: 760px; margin: 0 auto; }
+.results .headline { font-size: clamp(30px, 8vw, 46px); }
+.score { text-align: center; margin-top: 14px; }
+.facts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 0; }
+.facts div { background: var(--light); border-radius: 12px; padding: 10px; text-align: center; }
+.facts div:last-child { grid-column: 1 / -1; }
+.facts dt { font-size: 15px; }
+.facts dd { margin: 0; font-size: 26px; font-weight: 700; line-height: 1.2; }
+.row-btns { display: flex; flex-wrap: wrap; gap: 12px; }
+.row-btns button { flex: 1 1 140px; }
+.done { list-style: none; padding: 0; display: grid; gap: 8px; }
+.done > li { background: #fff; border: 2px solid var(--line); border-radius: 14px; overflow: hidden; }
+.done .line { display: grid; grid-template-columns: 1fr 1fr 1fr 20px; gap: 6px; align-items: center; min-height: 52px; padding: 6px 12px; }
+.done .mark { font-weight: 700; color: var(--good); }
+.done .secs { text-align: right; font-variant-numeric: tabular-nums; }
+.done > .bad { background: var(--bad-bg); border-color: #e3aaa3; }
+.done .bad .mark { color: var(--bad); }
+.done summary { cursor: pointer; list-style: none; }
+.done summary::-webkit-details-marker { display: none; }
+.done summary::after { content: "▾"; font-size: 22px; line-height: 1; text-align: center; }
+.done details[open] summary::after { transform: rotate(180deg); }
+.done summary:focus-visible { outline: 4px solid #1457d9; outline-offset: -4px; border-radius: 11px; }
+.done .answer { background: #fff; padding: 12px; }
+.done .answer p + p { margin-top: 8px; }
+@media (max-width: 480px) { .done .line { font-size: 15px; padding: 6px 10px; } }
+@media (max-width: 340px) {
+  .head .name { font-size: 13px; }
+  .head .count { font-size: 12px; }
+  .head .side button { font-size: 13px; padding: 4px 8px; }
+  .head h1, #time { font-size: 27px; }
+  .head.learning .mid { gap: 6px; }
+  .panel { padding: 12px 10px; }
+  .minutes { flex-wrap: wrap; }
+  .quick { gap: 5px; }
+  .history th { font-size: 11px; }
+  .history td { font-size: 13px; }
+  .history td small { font-size: 11px; }
+  .history th, .history td { padding: 6px 2px; }
+  .done .line { font-size: 13px; }
+  .steps li { grid-template-columns: 66px minmax(0, 1fr); gap: 6px; padding: 6px; }
+  .steps .name, .steps .name span { font-size: 13px; }
+}
+@media (max-width: 300px) {
+  .head.test h1, .head.test #time { font-size: 22px; }
+  .panel { padding: 12px 8px; }
+  .history th { font-size: 10px; }
+  .history td { font-size: 12px; }
+  .history td small { font-size: 10px; }
+  .history th, .history td { padding: 6px 1px; }
+}
+
+</style>
+</head>
+<body>
+<main id="app"></main>
+<noscript>Please turn on JavaScript to play this game.</noscript>
+
+<script>
+"use strict";
+
+/* ---------- Game rules ---------- */
+
+const SYMBOLS = ["triangle", "plus", "circle", "square"];
+
+function shuffle(list) {
+  const a = list.slice();
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+const pick = list => list[Math.floor(Math.random() * list.length)];
+
+// All 4-digit codes except 1234, which changes nothing.
+const CODES = [];
+for (const a of "1234") for (const b of "1234") for (const c of "1234") for (const d of "1234") {
+  const code = a + b + c + d;
+  if (new Set(code).size === 4 && code !== "1234") CODES.push(code);
+}
+
+// Each digit says which position in the old row moves into that place.
+const applyCode = (row, code) => [...code].map(d => row[d - 1]);
+
+// The top row, then the row after each code.
+function allRows(top, codes) {
+  const rows = [top];
+  for (const code of codes) rows.push(applyCode(rows[rows.length - 1], code));
+  return rows;
+}
+
+function makePuzzle(level) {
+  const count = level <= 3 ? 1 : level <= 10 ? 2 : 3;
+  const missing = level <= 7 ? count - 1 : Math.floor(Math.random() * count);
+  const top = shuffle(SYMBOLS);
+  const codes = Array.from({ length: count }, () => pick(CODES));
+  const answer = codes[missing];
+
+  const wrong = [];
+  const addWrong = test => wrong.push(pick(CODES.filter(c => c !== answer && !wrong.includes(c) && test(c))));
+  const sameStart = c => c[0] === answer[0];
+  if (level >= 4) {
+    addWrong(sameStart);
+    // Sometimes all 3 start the same, so the first digit does not give the answer away.
+    addWrong(Math.random() < 0.5 ? sameStart : () => true);
+  } else {
+    addWrong(() => true);
+    addWrong(() => true);
+  }
+
+  const rows = allRows(top, codes);
+  return { level, top, codes, missing, answer, choices: shuffle([answer, ...wrong]), rows, bottom: rows[count] };
+}
+
+// Try again if the new puzzle is the same as the one just shown.
+function nextPuzzle(level, previous) {
+  const id = p => [...p.top, ...p.codes].join();
+  let p;
+  do p = makePuzzle(level); while (previous && id(p) === id(previous));
+  return p;
+}
+
+/* ---------- Saved data (the game still works if storage is blocked) ---------- */
+
+const BEST_KEY = "symbol-code-practice-best";
+const HISTORY_KEY = "symbol-code-practice-history";
+const MINUTES_KEY = "symbol-code-practice-minutes";
+const DEFAULT_MINUTES = 6;
+const QUICK_MINUTES = [1, 3, 6, 10, 15];
+const HISTORY_ROWS = 20;
+
+const memory = {};        // Used for the rest of the visit if storage fails
+let storageOk = true;
+
+function load(key) {
+  if (storageOk) {
+    try {
+      const text = localStorage.getItem(key);
+      try { return JSON.parse(text); } catch (e) { return null; } // Damaged data
+    } catch (e) { storageOk = false; }
+  }
+  return key in memory ? memory[key] : null;
+}
+
+function save(key, value) {
+  memory[key] = value;
+  if (!storageOk) return;
+  try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) { storageOk = false; }
+}
+
+const validMinutes = m => Number.isInteger(m) && m >= 1 && m <= 60;
+
+function getMinutes() {
+  const m = load(MINUTES_KEY);
+  return validMinutes(m) ? m : DEFAULT_MINUTES;
+}
+
+// Best score for each timer length, such as { 3: 12, 6: 20 }.
+function getBest() {
+  const saved = load(BEST_KEY) || {}, best = {};
+  for (let m = 1; m <= 60; m++) if (Number.isInteger(saved[m]) && saved[m] >= 0) best[m] = saved[m];
+  return best;
+}
+
+function saveBest(minutes, score) {
+  const best = getBest();
+  if (minutes in best && score <= best[minutes]) return false;
+  best[minutes] = score;
+  save(BEST_KEY, best);
+  return true;
+}
+
+// Every saved test, oldest first.
+function getHistory() {
+  const list = load(HISTORY_KEY);
+  return Array.isArray(list) ? list.filter(t => t && validMinutes(t.minutes) &&
+    [t.date, t.usedMs, t.answered, t.correct, t.accuracy].every(Number.isFinite)) : [];
+}
+
+/* ---------- Drawing ---------- */
+
+const app = document.getElementById("app");
+
+const SHAPES = {
+  triangle: ["yellow triangle", '<path d="M20 5 36 34H4Z" fill="#ffcf24"/>'],
+  plus: ["blue plus", '<path d="M14 4h12v10h10v12H26v10H14V26H4V14h10Z" fill="#2f7df0"/>'],
+  circle: ["green circle", '<circle cx="20" cy="20" r="16" fill="#2fb457"/>'],
+  square: ["red square", '<rect x="5" y="5" width="30" height="30" rx="2" fill="#e8372c"/>']
+};
+const svg = s => `<svg viewBox="0 0 40 40" role="img" aria-label="${SHAPES[s][0]}"><g stroke="#1c2a39" stroke-width="2.5" stroke-linejoin="round">${SHAPES[s][1]}</g></svg>`;
+
+/* The machine is drawn on a grid 340 wide. The SVG and the buttons on top of it
+   use the same numbers, so the pipes always meet the boxes. */
+const MID = 170;                    // Center line
+const CHOICE_X = [53, 170, 287];    // Center of each choice box
+const SIZE = { tile: 54, funnel: 54, box: 50, boxW: 124, pipe: 20, split: 36, choice: 60, choiceW: 106, confirm: 64 };
+const SPLIT_AT = 15;                // From the end of the box above to the middle of the side pipe
+
+const tileRow = (name, row, y) => `<g role="img" aria-label="${name}: ${row.map(s => SHAPES[s][0]).join(", ")}">${row.map((s, i) => {
+  const x = 47 + i * 64;
+  return `<rect class="tile" x="${x}" y="${y + 1}" width="54" height="52" rx="11"/>
+    <g transform="translate(${x + 8} ${y + 8}) scale(.95)" stroke="#1c2a39" stroke-width="2" stroke-linejoin="round">${SHAPES[s][1]}</g>`;
+}).join("")}</g>`;
+
+const bolts = (xs, y) => xs.map(x => `<circle class="bolt" cx="${x}" cy="${y}" r="1.8"/>`).join("");
+// Wide at the top. The output funnel is the same drawing upside down.
+const funnel = (y, flip) => `<g class="funnel" transform="translate(${MID} ${flip ? y + SIZE.funnel : y}) scale(1 ${flip ? -1 : 1})">
+  <path class="steel" d="M-44 8H44L15 46H-15Z"/>
+  <rect class="plate" x="-52" y="0" width="104" height="11" rx="3"/><rect class="plate" x="-22" y="43" width="44" height="11" rx="3"/>
+  ${bolts([-42, -25, -8, 8, 25, 42], 5.5)}${bolts([-13, 0, 13], 48.5)}</g>`;
+
+const pipe = (y1, y2) => `<path class="pipe" d="M${MID} ${y1}V${y2}"/>`;
+const joint = y => `<rect class="plate" x="${MID - 13}" y="${y - 10}" width="26" height="20" rx="5"/>`;
+
+// One branch: from the split, through choice n, to the join. The box covers the middle.
+function branch(n, top, state) {
+  const x = CHOICE_X[n], bottom = top + SIZE.choice;
+  const split = top - SIZE.split + SPLIT_AT, join = bottom + SIZE.split - SPLIT_AT;
+  const side = Math.sign(x - MID), bend = x - side * 12;
+  const upper = side ? `M${MID} ${split}H${bend}Q${x} ${split} ${x} ${split + 12}V${top + 8}` : `M${MID} ${split}V${top + 8}`;
+  const lower = side ? `M${x} ${bottom - 8}V${join - 12}Q${x} ${join} ${bend} ${join}H${MID}` : `M${x} ${bottom - 8}V${join}`;
+  // Stripes move away from the split, then back to the join.
+  const stripes = (id, path, y, right) => {
+    let lines = "";
+    for (let lx = -64; lx < 400; lx += 16) lines += right ? `M${lx} ${y + 48}l48 -48` : `M${lx} ${y}l48 48`;
+    return `<mask id="${id}" maskUnits="userSpaceOnUse" x="0" y="${y}" width="340" height="48"><path d="${path}" fill="none" stroke="#fff" stroke-width="14"/></mask>
+      <g mask="url(#${id})"><path class="${right ? "flow-right" : "flow-left"}" d="${lines}"/></g>`;
+  };
+  return `<g class="branch ${state}" data-branch="${n}"><path class="pipe" d="${upper}"/><path class="pipe" d="${lower}"/>
+    <g class="stripes">${stripes(`up${n}`, upper, split - 10, side >= 0)}${stripes(`low${n}`, lower, join - 38, side <= 0)}</g></g>`;
+}
+
+const LOCK = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 11V7.5a4.5 4.5 0 0 1 9 0V11" fill="none" stroke="currentColor" stroke-width="2.4"/>
+  <path fill="currentColor" fill-rule="evenodd" d="M6 10h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2Zm6 3.4a1.8 1.8 0 0 0-1 3.3V19h2v-2.3a1.8 1.8 0 0 0-1-3.3Z"/></svg>`;
+
+// picked: the player's locked answer in Learn mode, or null.
+function machine(p, picked) {
+  let y = SIZE.tile + 6;
+  let pipes = "", parts = tileRow("Top row", p.top, 0) + funnel(y, false), buttons = "", choiceTop = 0;
+  y += SIZE.funnel;
+  p.codes.forEach((code, i) => {
+    if (i === p.missing) {
+      choiceTop = y + SIZE.split;
+      pipes += pipe(y - 6, y + SPLIT_AT);
+      parts += joint(y + SPLIT_AT);
+      y = choiceTop + SIZE.choice;
+      pipes += pipe(y + SIZE.split - SPLIT_AT, y + SIZE.split + 6);
+      parts += joint(y + SIZE.split - SPLIT_AT);
+      y += SIZE.split;
+    } else {
+      // The split and join already include the pipe next to them.
+      if (i !== p.missing + 1) { pipes += pipe(y - 6, y + SIZE.pipe + 6); y += SIZE.pipe; }
+      parts += `<g class="given" role="img" aria-label="Code ${i + 1}: ${[...code].join(" ")}"><rect class="steel" x="${MID - SIZE.boxW / 2}" y="${y}" width="${SIZE.boxW}" height="${SIZE.box}" rx="11"/>
+        <text x="${[-30, -10, 10, 30].map(d => MID + d).join(" ")}" y="${y + 36}">${code}</text></g>`;
+      y += SIZE.box;
+    }
+  });
+  if (p.missing !== p.codes.length - 1) { pipes += pipe(y - 6, y + SIZE.pipe + 6); y += SIZE.pipe; }
+  parts += funnel(y, true) + tileRow("Bottom row", p.bottom, y + SIZE.funnel + 6);
+  y += SIZE.funnel + 6 + SIZE.tile + 10;
+  const rig = y - 10, height = y + SIZE.confirm; // Without and with the confirm button
+
+  const place = (x, top, w, h) => `left:${x / 3.4}%;top:${top / rig * 100}%;width:${w / 3.4}%;height:${h / rig * 100}%`;
+  const stateOf = c => !picked ? "" : c === p.answer ? "right" : c === picked ? "wrong" : "";
+  p.choices.forEach((c, n) => {
+    const note = !picked ? "" : c === p.answer ? "<small>✓ Correct</small>" : c === picked ? "<small>✗ Wrong</small>" : "";
+    buttons += `<button class="choice ${stateOf(c)}" data-choice="${n}" aria-pressed="${c === picked}" aria-label="Choice ${n + 1}: code ${[...c].join(" ")}"
+      style="${place(CHOICE_X[n] - SIZE.choiceW / 2, choiceTop, SIZE.choiceW, SIZE.choice)}" ${picked ? "disabled" : ""}>${c}${note}</button>`;
+  });
+  return `<section class="machine" tabindex="-1" aria-label="Puzzle. Code ${p.missing + 1} is missing." style="--h:${height};--rig:${rig}">
+    <div class="rig"><svg viewBox="0 0 340 ${rig}">${p.choices.map((c, n) => branch(n, choiceTop, stateOf(c))).join("")}${pipes}${parts}</svg>
+    ${buttons}</div>
+    <button class="confirm-btn" data-act="confirm" aria-label="Confirm answer" disabled>${LOCK}</button>
+    <div class="keys">Keys 1, 2, 3: choose<br>Enter: confirm</div></section>`;
+}
+
+function solution(p) {
+  const last = p.codes.length;
+  const steps = p.rows.map((row, i) => {
+    const code = i ? p.codes[i - 1] : "";
+    const isKey = i - 1 === p.missing;
+    const name = i === 0 ? "Top row" : `After code&nbsp;${i}`;
+    const note = (isKey ? "<span>Missing code</span>" : "") + (i === last ? "<span>Bottom row</span>" : "");
+    return `<li class="${isKey ? "key" : ""}"><div class="name">${name}${note}</div><div class="four">${
+      row.map((s, k) => `<div class="cell">${code ? `<div class="digit">${code[k]}</div>` : ""}${svg(s)}<span class="num">${k + 1}</span></div>`).join("")}</div></li>`;
+  }).join("");
+
+  const before = p.rows[p.missing], after = p.rows[p.missing + 1];
+  const moves = after.map(s => `the ${s} was in position ${before.indexOf(s) + 1}`).join(", ");
+  const back = p.missing < last - 1
+    ? `<p>The missing code is not the last one. Start at the bottom row and go back up to find the row after code ${p.missing + 1}.</p>` : "";
+  return `<ol class="steps">${steps}</ol>${back}
+    <p>Take each symbol in the row after code ${p.missing + 1}. Find its position in the row before. Here, ${moves}.</p>
+    <p><b>The missing code is ${p.answer}.</b></p>`;
+}
+
+const EXAMPLE = { top: ["triangle", "plus", "circle", "square"], codes: ["3142"], missing: 0, answer: "3142" };
+EXAMPLE.rows = allRows(EXAMPLE.top, EXAMPLE.codes);
+
+const howTo = `
+  <h2>How a code works</h2>
+  <p>A code moves the symbols. Each digit tells you which position in the row above moves into that place.</p>
+  <ol class="steps">
+    ${EXAMPLE.rows.map((row, i) => `<li><div class="name">${i ? "After code 3142" : "Top row"}</div><div class="four">${
+      row.map((s, k) => `<div class="cell">${i ? `<div class="digit">${EXAMPLE.codes[0][k]}</div>` : ""}${svg(s)}<span class="num">${k + 1}</span></div>`).join("")}</div></li>`).join("")}
+  </ol>
+  <p>The first digit is 3. So the symbol in position 3, the circle, moves to place 1.</p>
+  <p>If there are more codes, use each one on the new row. Count the positions 1 to 4 again each time.</p>
+  <p>To answer, choose one of the 3 codes. Then press the lock button to confirm.</p>`;
+
+/* ---------- Screens ---------- */
+
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const clock = seconds => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+function timeInWords(seconds) {
+  const m = Math.floor(seconds / 60), s = seconds % 60;
+  return [m && plural(m, "minute"), s && plural(s, "second")].filter(Boolean).join(" ");
+}
+
+let game = null;    // The current Learn or Test game
+let ticker = null;  // Test timer
+
+function show(html, playing = false) {
+  document.body.classList.toggle("playing", playing);
+  app.innerHTML = html;
+}
+
+function goHome() {
+  clearInterval(ticker);
+  game = null;
+  const minutes = getMinutes();
+  show(`<div class="home">
+    <header><h1>Symbol Code Practice</h1>
+    <p class="lead">One code is missing from the machine. Find the code that turns the top row into the bottom row.</p></header>
+    <div class="cols">
+      <section class="panel">${howTo}</section>
+      <div class="modes">
+        <section class="panel"><h2>Learn</h2>
+          <p>No timer. See the solution after each answer.</p>
+          <button class="main-btn" data-act="learn">Start learning</button></section>
+        <section class="panel"><h2>Test</h2>
+          <p>Answer as many as you can. You see your results at the end.</p>
+          <p>Your score is correct answers minus wrong answers. It cannot go below 0.</p>
+          <form id="testForm" novalidate>
+            <div class="minutes"><label for="minutes">Time:</label>
+              <input id="minutes" type="text" inputmode="numeric" maxlength="4" autocomplete="off" value="${minutes}" aria-describedby="minutesError">
+              <span>minutes (1 to 60)</span></div>
+            <p class="error" id="minutesError" role="alert"></p>
+            <div class="quick" role="group" aria-label="Quick times in minutes">${QUICK_MINUTES.map(m =>
+              `<button type="button" data-act="quick" data-minutes="${m}" aria-label="${plural(m, "minute")}" aria-pressed="${m === minutes}">${m}</button>`).join("")}</div>
+            <button class="main-btn" type="submit">Start test</button>
+          </form></section>
+      </div>
+    </div>
+    <section class="panel history" id="history"></section></div>`);
+  drawHistory(false);
+  scrollTo(0, 0);
+}
+
+// Read the typed time. Returns null and shows a message if it is not allowed.
+function readMinutes(showError) {
+  const input = document.getElementById("minutes"), text = input.value.trim();
+  const m = /^\d+$/.test(text) ? Number(text) : NaN;
+  const ok = validMinutes(m);
+  if (ok) save(MINUTES_KEY, m);
+  if (ok || showError) {
+    input.setAttribute("aria-invalid", String(!ok));
+    document.getElementById("minutesError").textContent = ok ? "" : "Type a whole number from 1 to 60.";
+  }
+  app.querySelectorAll(".quick button").forEach(b => b.setAttribute("aria-pressed", String(Number(b.dataset.minutes) === m)));
+  return ok ? m : null;
+}
+
+function drawHistory(asking) {
+  const tests = getHistory(), best = getBest(), lengths = Object.keys(best);
+  const row = t => {
+    const d = new Date(t.date);
+    const early = t.usedMs < t.minutes * 60000;
+    return `<tr><td>${d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }).replace(" ", "&nbsp;")}
+      <small>${d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}</small></td>
+      <td>${t.minutes}${early ? `<small>stopped at ${clock(Math.round(t.usedMs / 1000))}</small>` : ""}</td>
+      <td>${t.answered}</td><td>${t.correct}</td><td>${t.answered ? t.accuracy + "%" : "–"}</td></tr>`;
+  };
+  document.getElementById("history").innerHTML = `<h2 tabindex="-1" style="outline:none">Your history</h2>
+    ${storageOk ? "" : "<p>Your browser is blocking storage. Your history will be lost when you close or refresh this page.</p>"}
+    ${lengths.length ? `<h3>Best scores</h3><ul class="bests">${lengths.map(m => `<li>${plural(Number(m), "minute")}: <b>${best[m]}</b></li>`).join("")}</ul>` : ""}
+    ${tests.length ? `<h3>Last ${HISTORY_ROWS} tests, newest first</h3>
+      <table><thead><tr><th scope="col">Date</th><th scope="col">Minutes</th><th scope="col">Levels completed</th><th scope="col">Correct</th><th scope="col">Accuracy</th></tr></thead>
+      <tbody>${tests.slice(-HISTORY_ROWS).reverse().map(row).join("")}</tbody></table>` : "<p>No tests yet. Finish a test to see it here.</p>"}
+    ${!tests.length && !lengths.length ? "" : asking
+      ? `<div class="confirm" style="margin-top:16px"><p><b>Delete all your tests and best scores?</b> You cannot get them back.</p>
+        <div class="row-btns"><button data-act="clear-no">Keep them</button><button class="danger" data-act="clear-yes">Yes, delete</button></div></div>`
+      : `<button style="margin-top:16px" data-act="clear">Clear history</button>`}`;
+}
+
+function clearHistory() {
+  save(HISTORY_KEY, []);
+  save(BEST_KEY, {});
+  drawHistory(false);
+  document.querySelector("#history h2").focus();
+}
+
+function startLearn() {
+  game = { mode: "learn", level: 1 };
+  newLearnPuzzle();
+}
+
+function newLearnPuzzle() {
+  game.puzzle = nextPuzzle(game.level, game.puzzle);
+  game.picked = null;
+  game.selected = null;
+  drawLearn();
+  scrollTo(0, 0);
+}
+
+function drawLearn() {
+  const p = game.puzzle, picked = game.picked;
+  let side = howTo;
+  if (picked) {
+    const ok = picked === p.answer;
+    side = `<div class="verdict ${ok ? "good" : "bad"}"><h2 role="status">${ok ? "✓ Correct!" : "✗ Wrong"}</h2>
+      <button class="main-btn" style="width:auto;margin:0" data-act="next">Next puzzle</button></div>
+      ${ok ? "" : `<p>You picked ${picked}. The correct code is ${p.answer}.</p>`}
+      <h2>Solution</h2>${solution(p)}`;
+  }
+  show(`<header class="head learning"><span class="name">Symbol Code Practice</span>
+    <div class="mid"><button class="step" data-act="down" aria-label="Level down" ${game.level === 1 ? "disabled" : ""}>−</button>
+    <h1 id="level">Level ${game.level}</h1><button class="step" data-act="up" aria-label="Level up">+</button></div>
+    <div class="side"><button data-act="home">Home</button></div></header>
+    <div class="learn"><div class="stage">${machine(p, picked)}</div><section class="panel" id="side">${side}</section></div>`, true);
+}
+
+function startTest(minutes) {
+  clearInterval(ticker);
+  const now = Date.now();
+  game = { mode: "test", minutes, level: 1, answers: [], start: now, end: now + minutes * 60000 };
+  newTestPuzzle(now);
+  scrollTo(0, 0);
+  ticker = setInterval(tick, 200);
+}
+
+function newTestPuzzle(now) {
+  game.puzzle = nextPuzzle(game.level, game.puzzle);
+  game.shownAt = now;
+  game.selected = null;
+  show(`<header class="head test"><span class="name">Symbol Code Practice</span>
+    <div class="mid"><h1 id="level">Level ${game.level}</h1></div>
+    <div class="side"><span class="count"><b id="answered">${game.answers.length}</b> answered</span>
+    <div id="time" role="timer"></div><button data-act="end">End test</button></div>
+    <div class="track" aria-hidden="true"><i id="fill"></i></div></header>
+    <div class="stage">${machine(game.puzzle, null)}</div>`, true);
+  tick();
+}
+
+function tick() {
+  if (!game || game.mode !== "test") return;
+  const ms = game.end - Date.now(), left = Math.max(0, Math.ceil(ms / 1000));
+  if (left === 0) return finishTest();
+  const time = document.getElementById("time"), fill = document.getElementById("fill");
+  time.textContent = clock(left);
+  fill.style.width = ms / (game.minutes * 600) + "%";
+  for (const el of [time, fill]) el.classList.toggle("low", left <= 30);
+}
+
+// One line in the results. A wrong level opens to show its solution.
+function levelRow(a) {
+  const p = a.puzzle, ok = a.picked === p.answer;
+  const line = `<b>Level ${p.level}</b><span class="mark">${ok ? "✓ Correct" : "✗ Wrong"}</span><span class="secs">${(a.ms / 1000).toFixed(1)} seconds</span>`;
+  return ok ? `<li><div class="line">${line}</div></li>`
+    : `<li class="bad"><details><summary class="line">${line}</summary><div class="answer">
+      <p>You picked ${a.picked}. The correct code is ${p.answer}.</p>${solution(p)}</div></details></li>`;
+}
+
+function finishTest() {
+  clearInterval(ticker);
+  const { minutes, answers, start, end } = game;
+  game = null; // A puzzle with no answer is not in the list, so it is not counted.
+  const now = Date.now();
+  const seconds = Math.max(1, Math.round((Math.min(now, end) - start) / 1000)); // Time used
+  const total = answers.length;
+  const correct = answers.filter(a => a.picked === a.puzzle.answer).length;
+  const wrong = total - correct;
+  const accuracy = total ? Math.round(correct / total * 100) : 0;
+  const score = Math.max(0, correct - wrong);
+  const isNew = total > 0 && saveBest(minutes, score);
+  const best = getBest()[minutes];
+  // A test stopped before the first answer is not saved.
+  if (total || now >= end) {
+    save(HISTORY_KEY, [...getHistory(), { date: now, minutes, usedMs: seconds * 1000, answered: total, correct, accuracy }]);
+  }
+  const average = total ? (answers.reduce((sum, a) => sum + a.ms, 0) / total / 1000).toFixed(1) : "–";
+  const fact = (name, value) => `<div><dt>${name}</dt><dd>${value}</dd></div>`;
+  show(`<div class="results"><h1 class="headline" tabindex="-1" style="outline:none">You completed ${plural(total, "level")} in ${timeInWords(seconds)}</h1>
+    <section class="panel">
+      <dl class="facts">${fact("Correct", correct)}${fact("Wrong", wrong)}${
+        fact("Accuracy", total ? accuracy + "%" : "–")}${fact("Average seconds per puzzle", average)}${
+        fact("Correct answers per minute", (correct / seconds * 60).toFixed(1))}</dl>
+      <p class="score"><b>Score: ${score}</b> (correct minus wrong)<br>${isNew ? `New best score for ${plural(minutes, "minute")}!`
+        : best === undefined ? "No best score yet" : `Best score for ${plural(minutes, "minute")}: ${best}`}</p>
+    </section>
+    <div class="row-btns"><button class="main-btn" data-act="test" data-minutes="${minutes}">Play again</button><button data-act="home">Home</button></div>
+    <h2>Your levels</h2>
+    ${wrong ? "<p>Click a wrong level to see its solution.</p>" : ""}
+    ${total ? `<ol class="done">${answers.map(levelRow).join("")}</ol>` : "<p>You did not complete any levels.</p>"}
+  </div>`);
+  scrollTo(0, 0);
+  app.querySelector("h1").focus({ preventScroll: true });
+}
+
+/* ---------- Playing ---------- */
+
+// Choose a box. The player can change this until they confirm.
+function choose(n) {
+  if (!game || game.picked) return;
+  game.selected = n;
+  app.querySelectorAll("[data-branch]").forEach(g => g.classList.toggle("on", Number(g.dataset.branch) === n));
+  app.querySelectorAll("[data-choice]").forEach(b => {
+    const on = Number(b.dataset.choice) === n;
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-pressed", String(on));
+    if (on) b.focus({ preventScroll: true });
+  });
+  app.querySelector('[data-act="confirm"]').disabled = false;
+}
+
+// Lock the answer. The next puzzle starts with nothing chosen, so a double click counts once.
+function confirmChoice() {
+  if (!game || game.picked || game.selected === null) return;
+  const p = game.puzzle, picked = p.choices[game.selected];
+
+  if (game.mode === "learn") {
+    game.picked = picked;
+    drawLearn();
+    app.querySelector('[data-act="next"]').focus({ preventScroll: true });
+    // On a small screen the solution is below the machine. Show the colors first, then move to it.
+    const side = document.getElementById("side");
+    if (side.getBoundingClientRect().top > innerHeight / 2) {
+      const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      setTimeout(() => { if (side.isConnected) side.scrollIntoView({ block: "start", behavior: calm ? "auto" : "smooth" }); }, 1200);
+    }
+    return;
+  }
+
+  const now = Date.now();
+  if (now >= game.end) return finishTest();
+  game.answers.push({ puzzle: p, picked, ms: now - game.shownAt });
+  game.level++; // Right or wrong, always go to the next level.
+  newTestPuzzle(now);
+  app.querySelector(".machine").focus({ preventScroll: true });
+}
+
+function changeLevel(step, next) {
+  game.level = Math.max(1, game.level + step);
+  newLearnPuzzle();
+  if (next) return;
+  const same = app.querySelector(`[data-act="${step > 0 ? "up" : "down"}"]`);
+  (same.disabled ? app.querySelector('[data-act="up"]') : same).focus({ preventScroll: true });
+}
+
+app.addEventListener("click", e => {
+  const b = e.target.closest("button");
+  if (!b || b.disabled) return;
+  if (b.dataset.choice) return choose(Number(b.dataset.choice));
+  switch (b.dataset.act) {
+    case "confirm": return confirmChoice();
+    case "home": return goHome();
+    case "learn": return startLearn();
+    case "test": return startTest(Number(b.dataset.minutes));
+    case "quick":
+      document.getElementById("minutes").value = b.dataset.minutes;
+      return void readMinutes(true);
+    case "clear":
+      drawHistory(true);
+      return app.querySelector('[data-act="clear-no"]').focus();
+    case "clear-no":
+      drawHistory(false);
+      return app.querySelector('[data-act="clear"]').focus();
+    case "clear-yes": return clearHistory();
+    case "next": return changeLevel(1, true);
+    case "up": return changeLevel(1);
+    case "down": return changeLevel(-1);
+    case "end": return finishTest();
+  }
+});
+
+app.addEventListener("input", e => { if (e.target.id === "minutes") readMinutes(false); });
+
+app.addEventListener("submit", e => {
+  e.preventDefault();
+  const minutes = readMinutes(true);
+  if (minutes) startTest(minutes);
+  else document.getElementById("minutes").focus();
+});
+
+document.addEventListener("keydown", e => {
+  if (e.repeat && e.key === "Enter") return e.preventDefault(); // A held key counts once.
+  if (e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
+  if (["1", "2", "3"].includes(e.key)) choose(Number(e.key) - 1);
+  if (e.key === "Enter" && game) {
+    // Enter confirms, unless another button has the focus.
+    const b = e.target.closest("button");
+    if (b && !b.classList.contains("on")) return;
+    e.preventDefault();
+    confirmChoice();
+  }
+});
+
+goHome();
+</script>
+</body>
+</html>
